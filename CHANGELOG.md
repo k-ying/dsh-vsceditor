@@ -2,6 +2,31 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 兼容性（支持 dsh 0.3.x）
+
+- **安装闸门放行 0.3.x**：`engines.dsh` 从 `<0.3.0-0` 扩到 `>=0.1.0-rc.1 <0.4.0-0`，`@deepseek-ai/dsh-client-runtime` 的 peer 范围补上 `|| >=0.3.0-0 <0.4.0-0`。dsh 0.3.x 的安装器会直接拒绝范围外的插件；真实 CLI 的 `0.3.0-rc.3` 与 `0.3.0-rc.4` 均能安装在干净的 profile 中
+- **设置卡片优先走插件详情页插槽**：`plugins.bundle.config` 自 0.2.0-rc.1 起就有，但此前客户端只注册旧的 `settings.plugins.tab` / `settings.plugin.item`；0.3.0 又移除了这两个旧插槽。现在客户端同时监听三种插槽，只激活实际存在且优先级最高的一种（bundle → tab → card）；高优先级入口出现时撤回低优先级入口，避免重复渲染。结果是 0.2.x / 0.3.x 都显示在插件自己的详情页，0.1.x 仍用原标签页，没有标签页插槽的旧壳回退到折叠卡片。设置落点不变：0.2.x / 0.3.x 写 profile 的 `cordis.patch.yml`，0.1.x 仍写 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节
+- **桥接端点在 0.3.x 被 DSH 登录会话挡住**：dsh 0.3.x 的 WebServer 路由默认要求会话，而 code-server iframe 与本机扩展没有 DSH 登录态。SSE/RPC 两个随机路径改为 `auth: 'anonymous'`，由 handler 继续强制校验每次启动随机生成的 token（缺失或错误返回 403）；`/state`、`/action` 不匿名，仍由 DSH 会话认证与插件围栏双重保护
+- **部署信任主机在 0.3.x 改名**：0.2.x 从 `webRuntime.trustedHosts` 继承部署层声明的主机，0.3.x 改由 `webStartup.trustedHosts` 提供。现在两代都会读取（各自容错、去重），已为 DSH 部署声明过的主机不必在插件里重复填写
+- **文档**：README 中英同步更新支持的 dsh 范围、三代设置入口与设置落点、0.2.x → 0.3.x 升级提醒、部署信任主机来源、桥接端点认证和 0.3.x 设置入口排障
+
+### 测试
+
+- `npm test` = **229 项**（`control-trust-smoke` 113 / `client-slots-sim` 42 / `windows-sim` 53 / `bridge-regressions` 21）。新增 0.3.x 插槽形态（仅 bundle、三插槽全声明、bundle 晚到并撤回旧入口）、部署层信任主机读取分支（`webStartup` / `webRuntime` / 回退与去重）、桥接路由 `auth` 元数据、`engines.dsh` 与 peer 双范围等断言
+- **变异验证**：分别删掉 events 路由的 `auth`、把 bundle 优先级降到 tab 之后、删掉 bundle 对低优先级入口的撤回、删掉 peer 的 0.3 段、把 `engines.dsh` 上限收回 0.3 之前，对应测试都会失败
+- **0.3.0-rc.3 真机**（干净隔离 profile）：`dsh plugin --profile p-install add <本地插件目录>` 成功，`--dump-config` 输出含且只含一条 `id: vsceditor`；WebServer 启动后，真实浏览器在「插件 → dsh-vsceditor」页看到恰好一张设置卡片；在页面切换「跟随 DSH 编辑」后 `/state` 与 profile 的 `cordis.patch.yml` 同步更新，重启后保持。部署层用 `--trusted-host my-dsh.test` 声明的主机可登录并读取 `/state`（插件自身 `trustedHosts` 仍为空）。带 cookie 访问 `/state` 为 200，无 cookie 为 401；SSE/RPC 以无会话方式携带正确 token 分别为 200/204，错误或缺失 token 为 403
+- **0.3.0-rc.4 真机**：重复以上安装、启动、权限解析、真实插件页设置保存与重启保留；SSE/RPC 的正确 token / 错误 token / 无 token 同样为 200 / 403 / 403，RPC 正确 token 为 204。设置卡片 DOM 中四个字段标签各只出现一次
+- **0.2.1-alpha.1 真机**：真实 CLI 安装、`--dump-config` 与启动均成功（新增的 `auth` 字段没有让 `webServer.register` 报错）；插件详情页只显示一张设置卡片；切换「跟随 DSH 编辑」后 `/state` 与 profile 的 `cordis.patch.yml` 同步更新，重启后保持；部署层声明的 `my-dsh.test` 可登录并读取 `/state`（插件自身 `trustedHosts` 仍为空）
+- **0.1.5-rc.1 真机**：真实设置标签页只渲染一张卡片；切换「跟随 DSH 编辑」后 `/state` 同步更新，并写入 `~/.dsh/settings.yaml`
+
+### 升级须知
+
+- 这是 host 半与 client 半的联合改动：更新插件后请重启 DSH 让 host 新代码生效，再刷新页面
+- dsh 0.2.x 与 0.3.x 的设置卡片现在都在「插件 → dsh-vsceditor」；0.2.x 的设置值已在 profile 的 `cordis.patch.yml` 中，升级到 0.3.x 不需要迁移
+- `vscode-ext/dsh-bridge` 未改动，扩展版本保持 `0.5.3`（major.minor 仍是 `0.5`）
+
 ## [0.5.10] - 2026-11-07
 
 ### 修复（一键安装 code-server 在 DSH 0.1.3+ 上直接失败）

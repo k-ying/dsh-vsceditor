@@ -15,7 +15,7 @@
 - **不留孤儿进程** —— code-server 由看门狗进程托管：心跳发现 DSH 宿主死亡（崩溃/强杀/升级重启）后杀掉整棵编辑器进程树陪葬；启动时和每 30 分钟还会巡检收割历史残留。你自己的桌面 VS Code 和自装的 code-server 绝不会被误伤
 - **工作区自动跟随会话** —— 一个 DSH 进程只跑一个 code-server；当前活跃会话的工作区变化时，编辑器自动切换到对应目录（必要时自动重启 code-server）
 - **iframe 常驻不重建** —— 编辑器页面固定在 `<body>` 上、切换标签页只是隐藏/显示，不会每次点进去都新开一个 VSCode 会话
-- **设置页集成** —— 「设置 → 插件 → 插件配置」里有本插件的折叠卡片：跟随开关、自动启动、端口、code-server 目录，全部即时生效并持久化（`~/.dsh/settings.yaml`）
+- **设置集成** —— 跟随开关、自动启动、端口、code-server 目录集中在同一张卡片。dsh 0.1.x（0.1.5 及以上）在「设置 → 插件 → 内嵌 VSCode 编辑器」标签页；dsh 0.2.x 与 0.3.x 在「插件 → dsh-vsceditor」页面（见 5.5）。全部即时生效并持久化，具体落点随 dsh 世代而异
 - **零依赖** —— host/client 两端都是手写原生 JS，不依赖任何 npm 包；settings schema 用手写的 schemastery 兼容外形，不需要 `@deepseek-ai/schemastery`
 
 ## 2. 工作原理
@@ -49,7 +49,7 @@
 ## 3. 前置要求
 
 - DeepSeek Harness（dsh）web profile（本插件是 profile bundle，挂在 host 层）
-- dsh **0.1.0-rc.1 – 0.2.x**：`package.json` 的 `engines.dsh` 声明了这个范围（`peerDependencies` 也保留了同样的线，供读取 peer 的消费方使用），dsh 会拿它和**当前运行时版本**比对，不在范围内的插件**会被直接拒绝安装**。0.2.x 线已在 **0.2.1-alpha.1**（Tauri 桌面壳自带的那份）与 **0.2.2-rc.1** 上核对过宿主的服务、事件与参数形状
+- dsh **0.1.0-rc.1 – 0.3.x**：`package.json` 的 `engines.dsh` 声明了这个范围（`peerDependencies` 也保留了同样的线，供读取 peer 的消费方使用），dsh 会拿它和**当前运行时版本**比对，不在范围内的插件**会被直接拒绝安装**。0.2.x 线已在 **0.2.1-alpha.1** 与 **0.2.2-rc.1** 上核对过；0.3.x 线在 **0.3.0-rc.3** 与 **0.3.0-rc.4** 上实测了真实安装、启动、设置保存以及控制/桥接认证：宿主的服务、事件与参数形状都匹配
 - macOS、Linux 或 Windows —— **本机 VS Code 模式已在 Windows 上真机验证**（2026-09-23，Windows 10 Pro 22H2 + VS Code 1.138.0，#4/#5/#6 三条全部通过；报告见 [`docs/windows-verification-report.md`](docs/windows-verification-report.md)）。**Windows 上的 code-server 后端属实验性** —— code-server 官方不发布 Windows 构建（见 4.2 的 Windows 一节）
 - **内嵌模式**：需要一个 code-server 安装（见 4.2）；**本机 VS Code 模式**：需要桌面版 VS Code。两者至少满足其一——**不装 code-server 也能用插件，只是只能用本机 VS Code 模式**
 
@@ -76,7 +76,7 @@ dsh plugin --profile web add /path/to/dsh-vsceditor
 
 > ⚠️ **想用默认的内嵌编辑器，这一步不可跳过。** 插件本体不带 code-server 运行时（约 100MB）。不装的话内嵌模式不可用——「编辑器」标签页会提示"未找到 code-server"并引导你切换到**本机 VS Code 模式**（功能等价，见 5.1）。
 
-**方式一：一键安装（推荐）**。打开「编辑器」标签页（或 设置 → 插件配置 → 内嵌 VSCode 编辑器），点击 **「⬇ 一键安装 code-server」**，弹窗会显示下载地址、实时进度百分比和安装/启动进度，可随时取消，完成后自动进入编辑器。安装到 `~/.dsh-editor`，所有工作区共用一份。
+**方式一：一键安装（推荐）**。打开「编辑器」标签页（或设置卡片——见 5.5），点击 **「⬇ 一键安装 code-server」**，弹窗会显示下载地址、实时进度百分比和安装/启动进度，可随时取消，完成后自动进入编辑器。安装到 `~/.dsh-editor`，所有工作区共用一份。
 
 **方式二：命令行全局安装**（与一键安装等效，适合无法打开面板时）：
 
@@ -140,7 +140,7 @@ dsh web
 
 ### 5.1 本机 VS Code 模式
 
-在「设置 → 插件 → 插件配置」里把「编辑器后端」切到 **本机 VS Code**（与内嵌 code-server 互斥，切换即时生效），或直接点「编辑器」标签页状态卡片里的「连接向导」：
+在设置卡片（见 5.5）里把「编辑器后端」切到 **本机 VS Code**（与内嵌 code-server 互斥，切换即时生效），或直接点「编辑器」标签页状态卡片里的「连接向导」：
 
 1. 插件自动探测本机 VS Code（macOS `.app` 与 Spotlight、Windows 标准安装目录与 `where`、Linux `/usr/bin` 与 `which`），探测不到可在设置里手动指定路径
 2. 未装桥扩展时，「编辑器」标签页的状态卡片会出现「安装扩展到本机 VS Code」按钮——点击后自动拷贝到 `~/.vscode/extensions/`（家目录，无需提权）；失败时给出手动拷贝的源/目标路径
@@ -168,7 +168,7 @@ dsh web
 - 本机模式：摘除 `bridge.json`，桌面扩展下一轮轮询自动断开
 - 关闭态下**任何路径都拉不起编辑器**：自动启动、崩溃重试、重启定时器、安装完成拉起、工作区切换重拉全部被 `startServer` 顶部的守卫拦截；主动关闭也不会被误记为崩溃（不弹错误、不消耗重试额度）
 - `autoStart` 只管 DSH 启动时的行为：关闭态即使 `autoStart=true` 也不会拉起；从关闭态切回时无论 autoStart 如何都立即启动
-- 关闭状态持久化到 `~/.dsh/settings.yaml`，DSH 重启后保持关闭
+- 关闭状态持久化到 profile 设置（见 5.5），DSH 重启后保持关闭
 - 关闭页提供一键回开：「启动内嵌 code-server」/「连接本机 VS Code →」（自动弹出连接向导）；工具栏电源按钮变为「打开 code-server」
 
 ### 5.3 跟随模式
@@ -187,7 +187,15 @@ agent 开始写某文件时该文件在编辑器里变为只读（状态栏有�
 
 ### 5.5 设置卡片
 
-入口是「设置 → 插件」里的「内嵌 VSCode 编辑器」**标签页**（该插槽自 dsh 0.1.5 起就有）。只有在**比这更老、还没有该插槽**的壳上，才会回退成「设置 → 插件 → 插件配置」里那张可折叠卡片（点标题展开）。两处是同一份设置界面，字段完全一致：
+同一份设置界面有三种可能的入口，字段和配置键完全一致：
+
+| dsh | 插槽 | 在哪里找到卡片 |
+|---|---|---|
+| **0.2.x – 0.3.x** | `plugins.bundle.config` | **插件 → dsh-vsceditor**（已安装插件自己的详情页） |
+| **0.1.5+（0.1.x）** | `settings.plugins.tab` | **设置 → 插件 →「内嵌 VSCode 编辑器」**标签页 |
+| 更老、没有该标签页插槽的壳 | `settings.plugin.item` | **设置 → 插件 → 插件配置 →「内嵌 VSCode 编辑器」**可折叠卡片（点标题展开） |
+
+客户端同时监听三种插槽，但只激活其中实际存在且优先级最高的一种（`plugins.bundle.config` → `settings.plugins.tab` → `settings.plugin.item`），因此页面上始终只有一张卡片。
 
 | 配置项 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -202,7 +210,7 @@ agent 开始写某文件时该文件在编辑器里变为只读（状态栏有�
 | `trustedHosts` | string | `""` | 信任的主机（逗号分隔的裸 host 或 host:port）：除回环外允许访问控制接口的主机名。经反向代理/自定义域名访问 DSH 时必须声明；留空 = 仅回环。见第 8 节 |
 | `bridgeDebug` | boolean | `false` | 把扩展「打开 diff」的过程写入 `/tmp/dsh-bridge-debug.log`。经 SSE 即时下发，无需重启 DSH 或编辑器；排查「没弹 diff」时用 |
 
-写入即持久化、重启后保留，落点随 dsh 世代而不同：**0.1.x** 走插件的 settings 命名空间（用户层）；**0.2.x 起**写进该 profile 的 `cordis.patch.yml`——在既有 `- id: vsceditor` 行上更新 `config:`，没有就追加一条（顶层同 id 行是对组合层那一行的**覆盖**，不会重复挂载）。也可以在插件行里预先写 `config:` 作为组合层 base（用户层覆盖 base 层）。
+写入即持久化、重启后保留，落点随 dsh 世代而不同：**0.1.x** 走插件的 settings 命名空间（`~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节）；**0.2.x 与 0.3.x** 写进该 profile 的 `cordis.patch.yml`——在既有 `- id: vsceditor` 行上更新 `config:`，没有就追加一条（顶层同 id 行是对组合层那一行的**覆盖**，不会重复挂载）。也可以在插件行里预先写 `config:` 作为组合层 base（用户层覆盖 base 层）。
 
 > **从 0.1.x 升级上来的话**：那时设置存在 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 段里，而 dsh 0.2.x 的一次性迁移是按**段名**匹配插件条目的（我们的条目 id 是 `vsceditor`，段名是 `dsh-vsceditor`，对不上），所以那些值**不会自动搬过来**，插件会以默认设置启动。
 > **文件并没有丢** —— dsh 只是把它改名成了 `~/.dsh/settings.yaml.imported`。两种补法，任选其一：
@@ -219,6 +227,8 @@ agent 开始写某文件时该文件在编辑器里变为只读（状态栏有�
 >   ```
 >
 > 然后重启 dsh。
+
+> **用 dsh 0.2.x 或 0.3.x？** 设置不需要迁移：两代都保存在 profile 的 `cordis.patch.yml` 里。本插件现在优先使用 `plugins.bundle.config`（自首个 0.2.x 版本起就有），所以卡片在 **插件 → dsh-vsceditor** 页面；dsh 0.3.0 还移除了旧的 `settings.plugins.tab`，因此那个设置标签页只在 0.1.x 或更老、没有 bundle 插槽的壳上使用。
 
 ### 5.6 快捷键/命令
 
@@ -245,7 +255,7 @@ VS Code 受限模式拦截了编辑同步。在 VS Code 里信任该工作区（
 设置卡片改端口，保存后编辑器自动重启到新端口。
 
 **编辑器标签页显示「桥接未挂载」/ 设置卡片按钮点了没反应（403）**
-说明你访问 DSH 用的主机不在控制接口的信任范围内——反向代理、自定义域名、Tailscale MagicDNS、ngrok 等。请把该主机名声明到**信任的主机**（设置 → 插件配置），或 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节。被围栏挡住时设置卡片本身也存不了，所以这种情况请直接改文件（或插件行的 `config:`）。回环访问（`http://127.0.0.1:<端口>`）、`localhost`、以及本机自己的局域网地址无需任何配置即可用——详见第 8 节。
+说明你访问 DSH 用的主机不在控制接口的信任范围内——反向代理、自定义域名、Tailscale MagicDNS、ngrok 等。请把该主机名声明到**信任的主机**（设置卡片——见 5.5），或 profile 的 `cordis.patch.yml` 里插件行的 `config:`（0.1.x 是 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节）。被围栏挡住时设置卡片本身也存不了，所以这种情况请直接改文件（或插件行的 `config:`）。回环访问（`http://127.0.0.1:<端口>`）、`localhost`、以及本机自己的局域网地址无需任何配置即可用——详见第 8 节。
 
 **code-server 进程残留**
 0.5.0 起不应再出现：code-server 由看门狗（`lib/cs-supervisor.js`）托管，宿主死亡即陪葬；收割器在启动时、30 秒后、每 30 分钟巡检回收 PPID=1 的历史孤儿（只匹配本插件自己的安装签名）。若仍看到残留请提 issue。手动清理：`pkill -f 'code-server.*--auth none'`。
@@ -253,8 +263,11 @@ VS Code 受限模式拦截了编辑同步。在 VS Code 里信任该工作区（
 **编辑器自己重启了 / 报错里有 `cs-supervisor: host unreachable`**
 看门狗约 60 秒连不上 DSH 宿主（比如宿主事件循环被长时间卡死），按保护逻辑关掉了 code-server。宿主发现子进程退出后会在约 2 秒内自动拉起编辑器，属于自愈；若频繁出现请提 issue。
 
-**设置 → 插件 → 插件配置 整页空白**
-这是本插件 0.1.x 时代踩过的坑：settings schema 缺 `toJSON` 会把整页拖挂。0.2.0 已修复；若仍出现请提 issue 并附 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节。
+**dsh 0.2.x / 0.3.x 的「设置 → 插件」里没有「内嵌 VSCode 编辑器」标签页**
+这是正常的：本插件现在把卡片显示在插件自己的页面里（通过 `plugins.bundle.config`；dsh 0.3.0 还移除了旧的设置标签页插槽）。请改到 **插件 → dsh-vsceditor**，同一张设置卡片就显示在那个页面（见 5.5）。
+
+**设置 → 插件 → 插件配置 整页空白（dsh 0.1.x–0.2.x）**
+这是本插件 0.1.x 时代踩过的坑：settings schema 缺 `toJSON` 会把整页拖挂。0.2.0 已修复；若仍出现请提 issue 并附上插件保存的设置（0.1.x 是 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节，0.2.x 是 profile 的 `cordis.patch.yml` 里的 `id: vsceditor` 行）。
 
 ## 7. 卸载
 
@@ -262,16 +275,16 @@ VS Code 受限模式拦截了编辑同步。在 VS Code 里信任该工作区（
 dsh plugin --profile web remove dsh-vsceditor
 ```
 
-再删掉运行数据（可选）：`~/.dsh-editor`（含 `workspaces/` 下按工作区隔离的运行数据；旧版可能还有 `<工作区>/.dsh-editor`）、`~/.vscode/extensions/dsh.dsh-bridge`、`~/.dsh/settings.yaml` 里的 `dsh-vsceditor` 节。
+再删掉运行数据（可选）：`~/.dsh-editor`（含 `workspaces/` 下按工作区隔离的运行数据；旧版可能还有 `<工作区>/.dsh-editor`）、`~/.vscode/extensions/dsh.dsh-bridge`，以及本插件保存的设置（0.2.x/0.3.x 是 profile 的 `cordis.patch.yml` 顶层 `- id: vsceditor` 行；0.1.x 是 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节）。
 
 ## 8. 安全说明
 
 - **控制接口有信任围栏**（`/state`、`/action`）：Host 必须是回环、请求实际到达的本机地址、或你在**信任的主机**里声明过的主机；`sec-fetch-site: cross-site` 拒绝；带 `Origin` 时必须与 `Host` 一致；写操作 POST 必须带 `Origin`（浏览器必带，本地盲脚本不带）。`set-config` 另外只接受已知配置键
 - **非回环 socket 只能代表已声明的信任主机**：浏览器之外 `Host` 和 `Origin` 都可以伪造，socket 地址是唯一可信信号——没有这条规则，本机任意进程（或 DSH 绑到局域网时的任意局域网主机）只要声称 `Host: 127.0.0.1` 就能驱动控制面。同机通过本机局域网地址/主机名访问仍然放行，因为回环 socket 已经证明客户端就在本机
-- **经反向代理 / 自定义域名 / Tailscale MagicDNS / ngrok 访问 DSH？** 请把该主机名声明到**信任的主机**（设置 → 插件配置）、插件行的 `config:`，或直接写进 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节。未声明前控制接口返回 403、编辑器标签页显示桥接未挂载——且此时设置卡片本身也存不了，只能改文件。插件同时会继承 DSH 部署层自己的 `trustedHosts`（`connection` 服务），部署层已声明过的主机不必重复声明
+- **经反向代理 / 自定义域名 / Tailscale MagicDNS / ngrok 访问 DSH？** 请把该主机名声明到**信任的主机**（设置卡片——见 5.5）、profile 的 `cordis.patch.yml` 里插件行的 `config:`，或（0.1.x）直接写进 `~/.dsh/settings.yaml` 的 `dsh-vsceditor` 节。未声明前控制接口返回 403、编辑器标签页显示桥接未挂载——且此时设置卡片本身也存不了，只能改文件。插件同时会继承 DSH 部署层的信任主机（运行中的 dsh 提供时才读取：0.3.x 是 `webStartup.trustedHosts`，0.2.x 是 `webRuntime.trustedHosts`），部署层已声明过的主机不必重复声明
 - **设置卡片保存了没反应 / 工具栏按钮点了没动静？** 受围栏保护的写操作此前是**静默失败**。现在失败会在面板里显示一行红字（HTTP 403 会点名围栏并指向**信任的主机**）；扩展最近一次 ack（`kind`、`opened`、`timeout`、`error`）可从 `GET /__dsh-vsceditor/state` 的 `lastAck` 读到。`opened: false, timeout: true` 表示 VS Code 6 秒内没确认弹出 diff；`edit-error` 表示它抛错了，此时面板也会显示原因。需要更深排查时打开 `bridgeDebug`，扩展会写 `/tmp/dsh-bridge-debug.log`
 - code-server 以 `--auth none` 启动，但**只监听 127.0.0.1**，随机端口覆盖完整的 10000–65000 段；请勿改绑到 0.0.0.0。**单用户**开发机上这与 DSH 自身的本地 HTTP 面威胁级相当；**多用户**机器上本机其它用户仍可通过回环端口扫描访问，建议改用 `local` 后端
-- 桥接端点（SSE/RPC）带每次启动随机生成的 token，扩展通过环境变量拿到；`~/.dsh-editor/bridge.json` 保存该 token，权限为 `0600`
+- **桥接端点（SSE/RPC）** 挂在每次启动随机生成的路径下，并要求扩展通过环境变量拿到的每轮随机 token；`~/.dsh-editor/bridge.json` 保存该 token，权限为 `0600`。在 **0.3.x**（DSH 默认要求路由带 Web 登录会话）上，这两个端点显式声明为 `auth: 'anonymous'`，好让没有 DSH 会话的编辑器 iframe 与本机扩展能够访问；handler 里的 token 校验是强制的，缺失或错误 token 返回 403。浏览器控制路由（`/state`、`/action`）**不是**匿名的：DSH 会话认证和插件围栏同时生效
 - 插件不收集、不上传任何数据；code-server 启动参数带 `--disable-telemetry --disable-update-check`
 
 ## 9. 目录结构
@@ -310,7 +323,7 @@ dsh --profile web --dump-config
 npm test
 ```
 
-四个用例：`test/control-trust-smoke.mjs`（控制面围栏 + ack + 配置不变量 + manifest 不变量）、`test/client-slots-sim.mjs`（桩化模块加载器 / DOM / slots 服务，驱动未修改的真实 `lib/client.js`，断言任何插槽形态下设置界面都只注册一次）、`test/windows-sim.mjs`（Windows 桌面模式的路径行为）、`test/bridge-regressions.mjs`（SSE 重连循环与编辑帧去重键，对真实 HTTP SSE 服务端）。`windows-sim.mjs` **强制 win32 语义 + 桩化 `vscode` + 加载未修改的真实 `extension.js`**，因此在 macOS/Linux 上也能复现 Windows 报告；边界与真机验证清单位于 [`docs/windows-path-issues.md`](docs/windows-path-issues.md)。
+四个用例：`test/control-trust-smoke.mjs`（控制面围栏 + ack + 配置不变量 + manifest 不变量 + 部署层信任主机 + 路由 auth 元数据）、`test/client-slots-sim.mjs`（桩化模块加载器 / DOM / slots 服务，驱动未修改的真实 `lib/client.js`，断言在 dsh 0.1.x/0.2.x/0.3.x 的插槽形态下设置界面都只注册一次）、`test/windows-sim.mjs`（Windows 桌面模式的路径行为）、`test/bridge-regressions.mjs`（SSE 重连循环与编辑帧去重键，对真实 HTTP SSE 服务端）。`windows-sim.mjs` **强制 win32 语义 + 桩化 `vscode` + 加载未修改的真实 `extension.js`**，因此在 macOS/Linux 上也能复现 Windows 报告；边界与真机验证清单位于 [`docs/windows-path-issues.md`](docs/windows-path-issues.md)。
 
 ### 版本号规范
 
