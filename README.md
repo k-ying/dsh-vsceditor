@@ -15,7 +15,7 @@
 - **No orphaned processes** — code-server runs under a watchdog that heartbeats the DSH host and kills the whole editor process tree when the host dies (crash / force-quit / Studio upgrade); a reaper also sweeps historical leftovers at startup and every 30 min. Your own desktop VS Code and self-installed code-server are never touched
 - **Workspace follows the session** — one DSH process runs one code-server; when the active session's workspace changes, the editor switches to that directory (restarting code-server when needed)
 - **Persistent iframe** — the editor page stays attached to `<body>`; switching tabs only hides/shows it instead of starting a new VS Code session every click
-- **Settings page integration** — a collapsible card under Settings → Plugins → Plugin Configuration: follow toggle, auto-start, port, code-server home. Everything applies live and persists (`~/.dsh/settings.yaml`)
+- **Settings integration** — follow toggle, auto-start, port and code-server home in one card. On dsh 0.1.x (0.1.5+) it is the "Embedded VS Code editor" tab under Settings → Plugins; on dsh 0.2.x and 0.3.x it is on the **Plugins → dsh-vsceditor** page (see 5.5). Everything applies live and persists; where it is saved depends on the dsh generation
 - **Zero dependencies** — both host and client halves are hand-written vanilla JS with no npm packages; the settings schema is a hand-rolled schemastery-compatible shape, no `@deepseek-ai/schemastery` needed
 
 ## 2. How it works
@@ -51,7 +51,7 @@ Message semantics follow ACP `session/update`: `edit {path, oldText, newText, fi
 ## 3. Requirements
 
 - DeepSeek Harness (dsh) web profile (this plugin is a profile bundle mounted on the host plane)
-- dsh **0.1.0-rc.1 – 0.2.x**: `engines.dsh` declares this range (and `peerDependencies` keeps the same lines for consumers that read peers), and dsh compares it against the **running** runtime version — a plugin outside the range is refused outright at install time. The 0.2.x line was checked against **0.2.1-alpha.1** (the build the Tauri desktop shell ships) and **0.2.2-rc.1**: host services, events and argument shapes all match
+- dsh **0.1.0-rc.1 – 0.3.x**: `engines.dsh` declares this range (and `peerDependencies` keeps the same lines for consumers that read peers), and dsh compares it against the **running** runtime version — a plugin outside the range is refused outright at install time. The 0.2.x line was checked against **0.2.1-alpha.1** and **0.2.2-rc.1**; the 0.3.x line was checked against **0.3.0-rc.3** and **0.3.0-rc.4** (real install, startup, settings save and control/bridge auth): host services, events and argument shapes all match
 - macOS, Linux or Windows — **local VS Code mode is verified on Windows** (2026-09-23, Windows 10 Pro 22H2 + VS Code 1.138.0, all three of #4/#5/#6 passed; report: [`docs/windows-verification-report.md`](docs/windows-verification-report.md)). The **code-server backend on Windows is experimental** — code-server publishes no official Windows build (see 4.2 → Windows)
 - **Embedded mode**: a code-server installation (see 4.2); **local VS Code mode**: desktop VS Code. You need at least one of the two — **the plugin works without code-server, but only in local VS Code mode**
 
@@ -78,7 +78,7 @@ dsh plugin --profile web add /path/to/dsh-vsceditor
 
 > ⚠️ **Do not skip this if you want the default embedded editor.** The plugin does not ship the code-server runtime (~100MB). Without it, embedded mode is unavailable — the Editor tab will report "code-server not found" and offer to switch you to **local VS Code mode** (feature-equivalent, see 5.1).
 
-**Option 1: one-click install (recommended).** Open the Editor tab (or Settings → Plugins → Embedded VS Code editor) and click **⬇ Install code-server in one click** — a dialog shows the download URL, live progress percentage, and install/startup steps (cancellable at any time), and the editor opens automatically when done. Installs to `~/.dsh-editor`, shared by all workspaces.
+**Option 1: one-click install (recommended).** Open the Editor tab (or the settings card — see 5.5) and click **⬇ Install code-server in one click** — a dialog shows the download URL, live progress percentage, and install/startup steps (cancellable at any time), and the editor opens automatically when done. Installs to `~/.dsh-editor`, shared by all workspaces.
 
 **Option 2: global CLI install** (equivalent; useful when the panel is unreachable):
 
@@ -142,7 +142,7 @@ An Editor tab appears in the top bar; click it and wait a few seconds for code-s
 
 ### 5.1 Local VS Code mode
 
-Switch **Editor backend** to **Local VS Code** under Settings → Plugins → Plugin Configuration (mutually exclusive with embedded code-server, applies instantly), or click the **connection wizard** button on the Editor tab's status card:
+Switch **Editor backend** to **Local VS Code** in the settings card (see 5.5; mutually exclusive with embedded code-server, applies instantly), or click the **connection wizard** button on the Editor tab's status card:
 
 1. The plugin auto-detects local VS Code (macOS `.app` and Spotlight, Windows standard install dirs and `where`, Linux `/usr/bin` and `which`); if not found, set the path manually in settings
 2. Without the bridge extension, the status card shows an **Install extension into local VS Code** button — one click copies it to `~/.vscode/extensions/` (home dir, no privileges needed); on failure it prints the manual copy source/target paths
@@ -170,7 +170,7 @@ Switch **Editor backend** to **Off** in the settings card, or click the **power 
 - Local mode: `bridge.json` is removed so the desktop extension disconnects on its next poll
 - While off, **nothing can relaunch the editor**: auto-start, crash-retry timers, restart timers, install-finish launches and workspace-switch relaunches are all gated behind a single guard in `startServer`, and a deliberate shutdown is never misbooked as a crash (no error banner, no retry budget consumed)
 - `autoStart` only controls DSH boot behavior: an Off state with `autoStart=true` still launches nothing; turning the backend back on from Off always starts immediately
-- The state persists in `~/.dsh/settings.yaml` and survives DSH restarts
+- The state persists in the profile settings (see 5.5) and survives DSH restarts
 - The Off page offers one-click ways back: **Start embedded code-server** or **Use local VS Code →** (opens the connection wizard); the toolbar power button becomes **Start code-server**
 
 ### 5.3 Follow mode
@@ -189,7 +189,15 @@ When the agent starts writing a file, that file becomes read-only in the editor 
 
 ### 5.5 Settings card
 
-The settings live in the Settings → Plugins → "Embedded VS Code editor" **tab** (that slot has existed since dsh 0.1.5). Only on an older shell that lacks the slot does it fall back to the collapsible Settings → Plugins → Plugin Configuration → "Embedded VS Code editor" card (click the header to expand). Both are the same settings surface with identical keys:
+The same settings surface has three possible hosts; its fields and keys are identical in all of them:
+
+| dsh | Slot | Where to find the card |
+|---|---|---|
+| **0.2.x – 0.3.x** | `plugins.bundle.config` | **Plugins → dsh-vsceditor** (the installed plugin's own page) |
+| **0.1.5+ (0.1.x)** | `settings.plugins.tab` | **Settings → Plugins → "Embedded VS Code editor"** tab |
+| older shells without the tab slot | `settings.plugin.item` | the collapsible **Settings → Plugins → Plugin Configuration → "Embedded VS Code editor"** card (click its header) |
+
+The client listens on all three slots but activates only the highest-priority one that exists (`plugins.bundle.config` → `settings.plugins.tab` → `settings.plugin.item`), so a page shows exactly one card.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -204,7 +212,7 @@ The settings live in the Settings → Plugins → "Embedded VS Code editor" **ta
 | `trustedHosts` | string | `""` | Comma separated bare authorities (`host` or `host:port`) allowed to reach the control routes in addition to loopback. Needed when you reach DSH through a reverse proxy or custom domain; empty = loopback only. See 8 |
 | `bridgeDebug` | boolean | `false` | Append the extension's diff-open trace to `/tmp/dsh-bridge-debug.log`. Pushed to the extension over SSE, so it takes effect immediately without restarting DSH or the editor; use it when a diff does not show up |
 
-Writes persist and survive restarts; where they land depends on the dsh generation: on **0.1.x** they go through the plugin's settings namespace (user layer), on **0.2.x** into that profile's `cordis.patch.yml` — updating `config:` on the existing `- id: vsceditor` row, or appending one when there is none (a top-level row with the same id **overrides** the composition row; it does not mount the plugin twice). You can also set `config:` on the plugin row up front as a composition-level base (the user layer overrides it).
+Writes persist and survive restarts; where they land depends on the dsh generation: on **0.1.x** they go through the plugin's settings namespace (`~/.dsh/settings.yaml`, section `dsh-vsceditor`); on **0.2.x and 0.3.x** they go into that profile's `cordis.patch.yml` — updating `config:` on the existing `- id: vsceditor` row, or appending one when there is none (a top-level row with the same id **overrides** the composition row; it does not mount the plugin twice). You can also set `config:` on the plugin row up front as a composition-level base (the user layer overrides it).
 
 > **Upgrading from 0.1.x?** Your settings used to live in the `dsh-vsceditor` section of `~/.dsh/settings.yaml`. The one-time migration in dsh 0.2.x matches a section to a plugin entry **by section name**, and ours differ (section `dsh-vsceditor`, entry id `vsceditor`), so those values are **not carried over** — the plugin starts on its defaults.
 > **Nothing was deleted**: dsh simply renamed the file to `~/.dsh/settings.yaml.imported`. Either fix works:
@@ -221,6 +229,8 @@ Writes persist and survive restarts; where they land depends on the dsh generati
 >   ```
 >
 > then restart dsh.
+
+> **Using dsh 0.2.x or 0.3.x?** No settings migration is needed: both save them in the profile's `cordis.patch.yml`. This plugin now prefers `plugins.bundle.config` (available since the first 0.2.x build), so its card lives on **Plugins → dsh-vsceditor**; dsh 0.3.0 also removed the old `settings.plugins.tab`, so that tab is only used on 0.1.x or older shells without the bundle slot.
 
 ### 5.6 Shortcuts / commands
 
@@ -247,7 +257,7 @@ The extension host only starts while a code-server window is open. Click into th
 Change the port in the settings card; the editor restarts onto the new port after saving.
 
 **Editor tab says the bridge is unmounted / settings card buttons do nothing (403)**
-You are reaching DSH through a host the control fence does not trust — a reverse proxy, a custom domain, Tailscale MagicDNS, ngrok, and so on. Declare that hostname in **Trusted hosts** (Settings → Plugin config) or in the `dsh-vsceditor` section of `~/.dsh/settings.yaml`. While it is fenced the settings card cannot save either, so edit the file (or the plugin row's `config:`) in that case. Loopback access (`http://127.0.0.1:<port>`), `localhost`, and the machine's own LAN address keep working with no configuration — see 8.
+You are reaching DSH through a host the control fence does not trust — a reverse proxy, a custom domain, Tailscale MagicDNS, ngrok, and so on. Declare that hostname in **Trusted hosts** (the settings card — see 5.5) or in the plugin row's `config:` in the profile's `cordis.patch.yml` (0.1.x: the `dsh-vsceditor` section of `~/.dsh/settings.yaml`). While it is fenced the settings card cannot save either, so edit the file (or the plugin row's `config:`) in that case. Loopback access (`http://127.0.0.1:<port>`), `localhost`, and the machine's own LAN address keep working with no configuration — see 8.
 
 **Leftover code-server processes**
 Since 0.5.0 this should not happen: code-server runs under a supervisor (`lib/cs-supervisor.js`) that kills the whole editor process tree when the DSH host dies, and a reaper sweeps orphaned leftovers (PPID=1, matched against this plugin's own install signature) at startup, again 30s later, and every 30 min. If you still see leftovers, please file an issue. Manual cleanup: `pkill -f 'code-server.*--auth none'`.
@@ -255,8 +265,11 @@ Since 0.5.0 this should not happen: code-server runs under a supervisor (`lib/cs
 **The editor restarted by itself / error mentions `cs-supervisor: host unreachable`**
 The watchdog lost its heartbeat to the DSH host for ~60s (e.g. the host event loop was stalled) and shut code-server down as a precaution. The host notices the exit and relaunches the editor within ~2s, so it heals on its own; if it repeats frequently, file an issue.
 
-**Settings → Plugins → Plugin Configuration renders blank**
-A pitfall from this plugin's 0.1.x era: a settings schema missing `toJSON` takes down the whole tab. Fixed in 0.2.0; if it still happens, file an issue with the `dsh-vsceditor` section of `~/.dsh/settings.yaml` attached.
+**No "Embedded VS Code editor" tab under Settings → Plugins (dsh 0.2.x and 0.3.x)**
+That is expected: this plugin now shows its card on the plugin's own page there (via `plugins.bundle.config`; dsh 0.3.0 also removed the old settings tab slot). Open **Plugins → dsh-vsceditor** instead; the same settings card is shown on that page (see 5.5).
+
+**Settings → Plugins → Plugin Configuration renders blank (dsh 0.1.x–0.2.x)**
+A pitfall from this plugin's 0.1.x era: a settings schema missing `toJSON` takes down the whole tab. Fixed in 0.2.0; if it still happens, file an issue with the plugin's saved settings attached (the `dsh-vsceditor` section of `~/.dsh/settings.yaml` on 0.1.x, or the `id: vsceditor` row in the profile's `cordis.patch.yml` on 0.2.x).
 
 ## 7. Uninstall
 
@@ -264,16 +277,16 @@ A pitfall from this plugin's 0.1.x era: a settings schema missing `toJSON` takes
 dsh plugin --profile web remove dsh-vsceditor
 ```
 
-Optionally remove runtime data: `~/.dsh-editor` (including per-workspace runtime data under `workspaces/`; legacy installs may also have `<workspace>/.dsh-editor`), `~/.vscode/extensions/dsh.dsh-bridge`, and the `dsh-vsceditor` section of `~/.dsh/settings.yaml`.
+Optionally remove runtime data: `~/.dsh-editor` (including per-workspace runtime data under `workspaces/`; legacy installs may also have `<workspace>/.dsh-editor`), `~/.vscode/extensions/dsh.dsh-bridge`, and this plugin's saved settings (the top-level `- id: vsceditor` row in the profile's `cordis.patch.yml` on 0.2.x/0.3.x; the `dsh-vsceditor` section of `~/.dsh/settings.yaml` on 0.1.x).
 
 ## 8. Security notes
 
 - **Control-plane routes are fenced** (`/state`, `/action`): the Host must be loopback, the address the request actually arrived on, or a host you declared in **Trusted hosts**; `sec-fetch-site: cross-site` is rejected; `Origin` must match `Host` when present; and state-changing POSTs must carry an `Origin` at all (browsers always send one, blind local scripts do not). `set-config` additionally accepts only known config keys
 - **A non-loopback socket may only speak for a declared trusted host.** Outside a browser, `Host` and `Origin` are both forgeable — the socket address is the only honest signal — so without that rule a local process (or a LAN peer on a LAN-bound DSH) could simply claim `Host: 127.0.0.1` and drive the control plane. Same-machine access through your machine's own LAN address or hostname still works, because the loopback socket proves the client is local
-- **Reaching DSH through a reverse proxy / custom domain / Tailscale MagicDNS / ngrok?** Declare that hostname in **Trusted hosts** (Settings → Plugin config), in the plugin row's `config:`, or directly in the `dsh-vsceditor` section of `~/.dsh/settings.yaml`. Until it is declared the control routes answer 403 and the Editor tab reports the bridge as unmounted — and the settings card cannot save in that state either, so edit the file. The plugin also inherits DSH's own `trustedHosts` (the `connection` service), so a host already declared for the deployment does not need declaring twice
+- **Reaching DSH through a reverse proxy / custom domain / Tailscale MagicDNS / ngrok?** Declare that hostname in **Trusted hosts** (the settings card — see 5.5), in the plugin row's `config:` in the profile's `cordis.patch.yml`, or (0.1.x) directly in the `dsh-vsceditor` section of `~/.dsh/settings.yaml`. Until it is declared the control routes answer 403 and the Editor tab reports the bridge as unmounted — and the settings card cannot save in that state either, so edit the file. The plugin also inherits DSH's deployment trusted hosts where the running version exposes them (`webStartup.trustedHosts` on 0.3.x; `webRuntime.trustedHosts` on 0.2.x), so a host already declared for the deployment does not need declaring twice
 - **A settings save or a toolbar button appears to do nothing?** Fenced writes used to fail silently. They now surface as a red line in the panel (an HTTP 403 names the fence and points at **Trusted hosts**), and the extension's most recent ack — `kind`, `opened`, `timeout`, `error` — is exposed as `lastAck` on `GET /__dsh-vsceditor/state`. `opened: false, timeout: true` means VS Code did not confirm the diff within 6s; `edit-error` means it threw, and the panel shows the reason too. `bridgeDebug` turns on the extension's own trace (`/tmp/dsh-bridge-debug.log`) when you need to go deeper
 - code-server launches with `--auth none` but **listens on 127.0.0.1 only**, on a random port in the full 10000–65000 range; never rebind it to 0.0.0.0. On a **single-user** dev machine this matches DSH's own local HTTP threat model; on a **multi-user** machine another local user can still reach the port via a loopback scan — prefer the `local` backend there
-- Bridge endpoints (SSE/RPC) carry a per-boot random token handed to the extension via environment variables; `~/.dsh-editor/bridge.json` holds that token and is written with `0600` permissions
+- **Bridge endpoints (SSE/RPC)** are mounted at per-boot random paths and require the per-boot random token handed to the extension via environment variables; `~/.dsh-editor/bridge.json` holds that token and is written with `0600` permissions. On **0.3.x**, where DSH requires a web session for routes by default, these two endpoints are explicitly registered with `auth: 'anonymous'` so the editor iframe and the local extension (which have no DSH session) can reach them; the token check in the handler is mandatory and rejects a missing or wrong token with 403. The browser control routes (`/state`, `/action`) are **not** anonymous: DSH session auth and the plugin's fence both apply
 - The plugin collects and uploads nothing; code-server starts with `--disable-telemetry --disable-update-check`
 
 ## 9. Directory layout
@@ -312,7 +325,7 @@ Run the test suite (no dependencies — straight from source; also runs in CI):
 npm test
 ```
 
-Four cases: `test/control-trust-smoke.mjs` (control-route fence, ack normalization, config invariants, manifest invariants), `test/client-slots-sim.mjs` (a stubbed module loader, DOM and slot service drive the unmodified real `lib/client.js`, asserting the settings surface registers exactly once under every slot shape), `test/windows-sim.mjs` (Windows desktop-mode path behaviour) and `test/bridge-regressions.mjs` (the SSE reconnect loop and the edit-frame dedup key, against a real HTTP SSE server). `windows-sim.mjs` **forces win32 semantics, stubs `vscode` and loads the unmodified real `extension.js`**, so the Windows reports reproduce on macOS/Linux too; its limits and the on-device checklist live in [`docs/windows-path-issues.md`](docs/windows-path-issues.md).
+Four cases: `test/control-trust-smoke.mjs` (control-route fence, ack normalization, config invariants, manifest invariants, deployment trusted hosts and route auth metadata), `test/client-slots-sim.mjs` (a stubbed module loader, DOM and slot service drive the unmodified real `lib/client.js`, asserting the settings surface registers exactly once across the dsh 0.1.x/0.2.x/0.3.x slot shapes), `test/windows-sim.mjs` (Windows desktop-mode path behaviour) and `test/bridge-regressions.mjs` (the SSE reconnect loop and the edit-frame dedup key, against a real HTTP SSE server). `windows-sim.mjs` **forces win32 semantics, stubs `vscode` and loads the unmodified real `extension.js`**, so the Windows reports reproduce on macOS/Linux too; its limits and the on-device checklist live in [`docs/windows-path-issues.md`](docs/windows-path-issues.md).
 
 ### Versioning rule
 

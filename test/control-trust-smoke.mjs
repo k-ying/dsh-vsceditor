@@ -3,11 +3,14 @@
 //         socket origin / declared trusted hosts) + parseTrustedHosts
 //   unit: ackRecord normalization (the panel's only evidence a diff opened)
 //   unit: config invariants (schema keys == CONFIG_DEFAULTS keys)
-//   unit: manifest invariants (peer range admits every supported dsh build;
-//         the client registers both the legacy and the 0.2+ settings slot)
+//   unit: manifest invariants (engines.dsh and peer ranges admit every supported
+//         dsh build; the client registers all three settings slots)
 //   unit: dsh-generation adapters (deployment trusted hosts come from
-//         `webRuntime`; the plugin finds its own configurable profile entry)
-//   integration: real HTTP requests against apply()'s registered routes
+//         `webStartup` on 0.3.x or `webRuntime` on older shells; the plugin
+//         finds its own configurable profile entry)
+//   integration: real HTTP requests against apply()'s registered routes, plus
+//         the web-route auth declarations (bridge routes are anonymous and keep
+//         their own token guard; control routes keep the authenticated default)
 // (autoStart:false so no code-server is spawned)
 
 import { readFileSync } from "node:fs";
@@ -178,37 +181,54 @@ function admits(range, version) {
     return m[1] === ">=" ? c >= 0 : m[1] === ">" ? c > 0 : m[1] === "<=" ? c <= 0 : m[1] === "<" ? c < 0 : c === 0;
   }));
 }
-const declaredPeerRange = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
-  .peerDependencies["@deepseek-ai/dsh-client-runtime"];
-for (const supported of ["0.1.5-rc.1", "0.2.0-0", "0.2.0-rc.2", "0.2.1-alpha.1", "0.2.99"]) {
+const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const declaredPeerRange = manifest.peerDependencies["@deepseek-ai/dsh-client-runtime"];
+const declaredEngineRange = manifest.engines && manifest.engines.dsh;
+check(typeof declaredEngineRange === "string" && declaredEngineRange.length > 0, "manifest declares engines.dsh");
+for (const supported of ["0.1.5-rc.1", "0.2.0-0", "0.2.0-rc.2", "0.2.1-alpha.1", "0.2.99", "0.3.0-0", "0.3.0-rc.4", "0.3.0", "0.3.99"]) {
   check(admits(declaredPeerRange, supported), `peer range admits dsh ${supported} (range=${declaredPeerRange})`);
+  check(typeof declaredEngineRange === "string" && admits(declaredEngineRange, supported),
+    `engines.dsh admits dsh ${supported} (range=${declaredEngineRange})`);
 }
-for (const unsupported of ["0.3.0-0", "0.3.0"]) {
+for (const unsupported of ["0.4.0-0", "0.4.0", "0.4.1"]) {
   check(!admits(declaredPeerRange, unsupported), `peer range still rejects dsh ${unsupported}`);
+  check(typeof declaredEngineRange === "string" && !admits(declaredEngineRange, unsupported),
+    `engines.dsh still rejects dsh ${unsupported}`);
 }
+check(typeof declaredEngineRange !== "string" || !admits(declaredEngineRange, "0.1.0-alpha.1"),
+  "engines.dsh still rejects dsh older than 0.1.0-rc.1");
 
 // A client contribution aimed at a slot the host no longer declares is silently
-// invisible (no error, no UI): 0.2.1 replaced `settings.plugin.item` with
-// `settings.plugins.tab`. `slots.inject` on an undeclared slot just waits, so
-// both registrations must stay — dropping either one breaks a shell generation.
+// invisible (no error, no UI): 0.1.x declares `settings.plugins.tab` and
+// `settings.plugin.item`; 0.2.x adds `plugins.bundle.config` while keeping the
+// tab through 0.2.2.x; 0.3.x keeps only `plugins.bundle.config`. `slots.inject`
+// on an undeclared slot just waits, so all three registrations must stay —
+// dropping any one breaks a shell generation.
 const clientSource = readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
-check(clientSource.includes("inject('settings.plugins.tab'"), "client registers the 0.2+ settings tab slot");
+check(clientSource.includes("inject('settings.plugins.tab'"), "client registers the settings.plugins.tab slot (0.1.5+)");
 check(clientSource.includes("inject('settings.plugin.item'"), "client keeps the legacy settings card slot");
+check(clientSource.includes("inject('plugins.bundle.config'"), "client registers the plugins.bundle.config slot (0.2.x+)");
 
 // ── unit: dsh-generation adapters ──
 // Both of these were SILENT failures in the field, which is why they are pinned
 // here by name rather than by behaviour-of-the-whole-plugin.
-// 1. The deployment's trusted-host list lives on the `webRuntime` service
-//    (dsh-web-app provides { lanAddresses, trustedHosts }). The plugin used to
-//    read `connection`, where the field has never existed — so the advertised
-//    "union with DSH's own trustedHosts" was a no-op on every version.
-const runtimeCtx = (value) => ({ get: (key) => (key === "webRuntime" ? value : undefined) });
-check(plugin.deploymentTrustedHosts(runtimeCtx({ trustedHosts: ["a.example.com", " b.example.com "] })).join(",") === "a.example.com,b.example.com",
-  "deploymentTrustedHosts reads webRuntime and trims entries");
-check(plugin.deploymentTrustedHosts({ get: (key) => (key === "connection" ? { trustedHosts: ["wrong.example.com"] } : undefined) }).length === 0,
+// 1. The deployment's trusted-host list lived on `webRuntime` through 0.2.x and
+//    moved to `webStartup` in 0.3.0. The plugin used to read `connection`, where
+//    the field has never existed — so the advertised "union with DSH's own
+//    trustedHosts" was a no-op. It must read both current service names.
+const serviceCtx = (services) => ({ get: (key) => services[key] });
+check(plugin.deploymentTrustedHosts(serviceCtx({ webRuntime: { trustedHosts: ["a.example.com", " b.example.com "] } })).join(",") === "a.example.com,b.example.com",
+  "deploymentTrustedHosts reads webRuntime (0.1/0.2) and trims entries");
+check(plugin.deploymentTrustedHosts(serviceCtx({ webStartup: { trustedHosts: ["new.example.com", " new2.example.com "] } })).join(",") === "new.example.com,new2.example.com",
+  "deploymentTrustedHosts reads webStartup (0.3+) and trims entries");
+check(plugin.deploymentTrustedHosts(serviceCtx({ webStartup: { trustedHosts: ["new.example.com"] }, webRuntime: { trustedHosts: ["old.example.com", "new.example.com"] } })).join(",") === "new.example.com,old.example.com",
+  "deploymentTrustedHosts unions webStartup and webRuntime and removes duplicates");
+check(plugin.deploymentTrustedHosts({ get: (key) => { if (key === "webStartup") throw new Error("missing"); return key === "webRuntime" ? { trustedHosts: ["old.example.com"] } : undefined; } }).join(",") === "old.example.com",
+  "a failing webStartup lookup still falls back to webRuntime");
+check(plugin.deploymentTrustedHosts(serviceCtx({ connection: { trustedHosts: ["wrong.example.com"] } })).length === 0,
   "deploymentTrustedHosts does not read `connection` (the field is not there)");
-check(plugin.deploymentTrustedHosts(runtimeCtx({})).length === 0, "deploymentTrustedHosts tolerates a service without the field");
-check(plugin.deploymentTrustedHosts(runtimeCtx({ trustedHosts: "nope" })).length === 0, "deploymentTrustedHosts ignores a non-array list");
+check(plugin.deploymentTrustedHosts(serviceCtx({ webStartup: {} })).length === 0, "deploymentTrustedHosts tolerates a service without the field");
+check(plugin.deploymentTrustedHosts(serviceCtx({ webStartup: { trustedHosts: "nope" } })).length === 0, "deploymentTrustedHosts ignores a non-array list");
 check(plugin.deploymentTrustedHosts({ get: () => { throw new Error("boom"); } }).length === 0, "deploymentTrustedHosts never throws");
 check(plugin.deploymentTrustedHosts(undefined).length === 0, "deploymentTrustedHosts tolerates a missing ctx");
 
@@ -251,6 +271,16 @@ const stateRoute = routes.find((r) => r.path.endsWith("/state") || r.path === "/
 const actionRoute = routes.find((r) => r.path === "/__dsh-vsceditor/action");
 check(stateRoute !== undefined, "state route registered");
 check(actionRoute !== undefined, "action route registered");
+const eventsRoute = routes.find((r) => /\/events$/.test(r.path));
+const rpcRoute = routes.find((r) => /\/rpc$/.test(r.path));
+check(eventsRoute !== undefined, "events bridge route registered");
+check(rpcRoute !== undefined, "rpc bridge route registered");
+check(eventsRoute !== undefined && eventsRoute.auth === "anonymous",
+  "events bridge route declares anonymous so 0.3+ lets its own token guard run");
+check(rpcRoute !== undefined && rpcRoute.auth === "anonymous",
+  "rpc bridge route declares anonymous so 0.3+ lets its own token guard run");
+check(stateRoute !== undefined && stateRoute.auth !== "anonymous", "control /state keeps the web server's authenticated default");
+check(actionRoute !== undefined && actionRoute.auth !== "anonymous", "control /action keeps the web server's authenticated default");
 
 const server = createServer((req, res) => {
   const route = req.url.startsWith("/__dsh-vsceditor/action") ? actionRoute : stateRoute;

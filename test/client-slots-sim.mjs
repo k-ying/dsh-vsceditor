@@ -2,21 +2,27 @@
 // loader, a stubbed DOM, and a stubbed `slots` service, to pin the settings-surface
 // arbitration.
 //
-// Why this exists: the settings surface moved from `settings.plugin.item` (a keyed
-// card nested inside the shipped "configurable" tab) to `settings.plugins.tab` (a
-// list of tabs). dsh 0.2.x declares only the new one — but 0.1.x declares BOTH (its
-// `settings.plugins.tab` holds a shipped "configurable" tab whose children include
-// `settings.plugin.item`), so registering into both rendered the very same settings
-// surface twice on 0.1.x. That was a 0.5.4 regression; this file locks the contract:
+// Why this exists: the settings surface moves with the shell generation:
+//   · dsh 0.1.x — `settings.plugins.tab` (a list of tabs) and `settings.plugin.item`
+//     (a keyed card nested inside the shipped "configurable" tab); older shells may
+//     offer only the card;
+//   · dsh 0.2.x — adds `plugins.bundle.config` (a section on the bundle's own page)
+//     while still offering `settings.plugins.tab` through 0.2.2.x;
+//   · dsh 0.3.x — `plugins.bundle.config` only.
+// 0.1.x declares BOTH older slots (`settings.plugins.tab` holds a shipped
+// "configurable" tab whose children include `settings.plugin.item`), so registering
+// into both rendered the very same settings surface twice on 0.1.x. That was a
+// 0.5.4 regression; this file locks the contract:
 //
 //   whatever the shell declares, and in whatever order, the plugin ends up with
-//   EXACTLY ONE active settings registration, and it is the tab whenever the
-//   `settings.plugins.tab` slot exists.
+//   EXACTLY ONE active settings registration, and it is the highest-priority slot
+//   the shell offers: plugins.bundle.config > settings.plugins.tab >
+//   settings.plugin.item.
 //
 // The suite stays dependency-free: `react` is a three-member stub (the real
 // components never render here) and the slot service implements the two documented
 // semantics this contract depends on — `inject` on an undeclared slot WAITS
-// (specDynamic(key) === undefined -> return, in both 0.1.5 and 0.2.1) instead of
+// (specDynamic(key) === undefined -> return, confirmed on 0.1.5, 0.2.1-alpha.1 and 0.3.0-rc.x) instead of
 // throwing, and `register` returns a disposer.
 
 import { createRequire } from "node:module";
@@ -26,8 +32,10 @@ let checks = 0;
 function check(cond, label) { checks++; if (!cond) failed.push(label); }
 
 // ── stubs: the three React members client.js actually uses ──
+// createElement only records the element so the slot tests can assert props
+// (no component tree is rendered here).
 const fakeReact = {
-  createElement: () => null,
+  createElement: (type, props) => ({ type, props }),
   useState: (initial) => [initial, () => {}],
   useEffect: () => {},
 };
@@ -59,6 +67,8 @@ check(typeof client.apply === "function", "client.js exports apply()");
 check(Array.isArray(client.inject) && client.inject.includes("slots"), "client.js injects the 'slots' service");
 
 // ── a slots service with the semantics the contract rests on ──
+const SETTINGS_SLOTS = ["plugins.bundle.config", "settings.plugins.tab", "settings.plugin.item"];
+
 function makeHarness(initiallyDeclared) {
   const declared = new Set(initiallyDeclared);
   const entries = [];
@@ -113,7 +123,7 @@ function makeHarness(initiallyDeclared) {
   return {
     ctx,
     active: (slot) => entries.filter((e) => e.active && e.slot === slot),
-    activeSettings: () => entries.filter((e) => e.active && e.slot.startsWith("settings.")),
+    activeSettings: () => entries.filter((e) => e.active && SETTINGS_SLOTS.includes(e.slot)),
     declare(slot) { if (!declared.has(slot)) { declared.add(slot); wake(slot); } },
     collapse(slot) { if (declared.has(slot)) { declared.delete(slot); sleep(slot); } },
   };
@@ -154,11 +164,11 @@ function applyTo(initiallyDeclared) {
   check(typeof resolved === "string", `view label: resolves to a string, not a React node (got ${typeof resolved})`);
 }
 
-// ── shape B: dsh 0.2.x declares only the tab ──
+// ── shape B: a shell that declares only the tab (0.1.x, or 0.2.x without the bundle slot) ──
 {
   const h = applyTo(["conversation.view", "settings.plugins.tab"]);
-  check(h.activeSettings().length === 1, `0.2.x shape: exactly one settings surface (got ${h.activeSettings().length})`);
-  check(h.active("settings.plugins.tab").length === 1, "0.2.x shape: the settings surface is the tab");
+  check(h.activeSettings().length === 1, `tab-only shape: exactly one settings surface (got ${h.activeSettings().length})`);
+  check(h.active("settings.plugins.tab").length === 1, "tab-only shape: the settings surface is the tab");
 }
 
 // ── shape C: a shell that only has the legacy card slot ──
@@ -204,6 +214,48 @@ function applyTo(initiallyDeclared) {
   h.declare("settings.plugins.tab");
   check(h.active("settings.plugins.tab").length === 1, "re-declaration: the tab comes back");
   check(h.activeSettings().length === 1, `re-declaration: still exactly one settings surface (got ${h.activeSettings().length})`);
+}
+
+// ── shape H: 0.2.x/0.3.x-style shell declares only the bundle config slot ──
+{
+  const h = applyTo(["conversation.view", "plugins.bundle.config"]);
+  check(h.activeSettings().length === 1, `bundle-only shape: exactly one settings surface (got ${h.activeSettings().length})`);
+  const bundleEntry = h.active("plugins.bundle.config")[0];
+  check(bundleEntry !== undefined, "bundle-only shape: the settings surface is plugins.bundle.config");
+  check(bundleEntry !== undefined && bundleEntry.options.key === "dsh-vsceditor", "bundle-only shape: the bundle config is keyed by the bundle package name");
+  const rendered = bundleEntry && bundleEntry.component();
+  check(rendered !== null && rendered !== undefined && rendered.props && rendered.props.asPanel === true,
+    "bundle-only shape: renders SettingsCard as a panel (not a collapsible list item)");
+}
+
+// ── shape I: a shell declares all three; only the highest priority survives ──
+{
+  const h = applyTo(["conversation.view", "plugins.bundle.config", "settings.plugins.tab", "settings.plugin.item"]);
+  check(h.activeSettings().length === 1, `all-three: exactly one settings surface (got ${h.activeSettings().length})`);
+  check(h.active("plugins.bundle.config").length === 1, "all-three: the bundle config slot wins");
+  check(h.active("settings.plugins.tab").length === 0 && h.active("settings.plugin.item").length === 0,
+    "all-three: lower-priority settings surfaces are not left behind");
+}
+
+// ── shape J: tab + card registered first, bundle config arrives later ──
+{
+  const h = applyTo(["conversation.view", "settings.plugins.tab", "settings.plugin.item"]);
+  check(h.active("settings.plugins.tab").length === 1, "bundle-late: the legacy tab registers while no bundle slot exists");
+  h.declare("plugins.bundle.config");
+  check(h.active("plugins.bundle.config").length === 1, "bundle-late: the later bundle slot registers");
+  check(h.active("settings.plugins.tab").length === 0 && h.active("settings.plugin.item").length === 0,
+    "bundle-late: a later bundle slot retracts the tab and the fallback card");
+  check(h.activeSettings().length === 1, `bundle-late: exactly one settings surface remains (got ${h.activeSettings().length})`);
+}
+
+// ── shape K: collapsing and re-declaring the bundle slot leaves no stale entry ──
+{
+  const h = applyTo(["conversation.view", "plugins.bundle.config"]);
+  h.collapse("plugins.bundle.config");
+  check(h.activeSettings().length === 0, `bundle-collapse: disposal leaves nothing registered (got ${h.activeSettings().length})`);
+  h.declare("plugins.bundle.config");
+  check(h.active("plugins.bundle.config").length === 1, "bundle-redeclaration: the bundle config comes back");
+  check(h.activeSettings().length === 1, `bundle-redeclaration: still exactly one settings surface (got ${h.activeSettings().length})`);
 }
 
 if (failed.length > 0) {
