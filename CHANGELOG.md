@@ -2,7 +2,7 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.5.11] - 2026-12-23
 
 ### 兼容性（支持 dsh 0.3.x）
 
